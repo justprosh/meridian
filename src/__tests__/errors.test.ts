@@ -1389,4 +1389,3 @@ describe("lost login", () => {
     expect(isQuotaRefusal("authentication_error")).toBe(false)
   })
 })
-
