@@ -10917,6 +10917,48 @@ function createProxyServerWithAuthOwner(config: Partial<ProxyConfig>, authOwner:
       chatgpt,
     }, overall.status === "unhealthy" ? 503 : 200)
   }
+  const envOverridesOf = (profile: ResolvedProfile): Record<string, string> | undefined =>
+    Object.keys(profile.env).length > 0 ? profile.env : undefined
+  const isHealthProfileLapsed = async (profile: ResolvedProfile): Promise<boolean> => {
+    const store = credentialStoreForProfile(profile)
+    if (!store || !loginLapses.has(profile.id)) return false
+    return loginLapses.holds(profile.id, await credentialFingerprint(store))
+  }
+  const resolveClaudeHealthAuth = async () => {
+    const primary = resolveProfile(finalConfig.profiles, finalConfig.defaultProfile)
+    const primaryAuth = await getInstanceAuthStatus(
+      primary.id !== "default" ? primary.id : undefined,
+      envOverridesOf(primary),
+    )
+    if (primaryAuth?.loggedIn && !(await isHealthProfileLapsed(primary))) {
+      return { profile: primary, auth: primaryAuth, sawUnverified: false }
+    }
+    const claudeIds = getEffectiveProfiles(finalConfig.profiles).map(p => p.id)
+    if (claudeIds.length <= 1) {
+      return { profile: primary, auth: primaryAuth, sawUnverified: !primaryAuth }
+    }
+    const routingModeNow = getRoutingMode(process.env.MERIDIAN_ROUTING ?? getSetting("routing"))
+    const orderedIds = isPoolRouting(routingModeNow)
+      ? resolvePriorityOrder(claudeIds, priorityProfileOrderSetting()).order
+      : claudeIds
+    let sawUnverified = !primaryAuth
+    for (const candidateId of orderedIds) {
+      if (candidateId === primary.id) continue
+      const candidate = resolveProfile(finalConfig.profiles, finalConfig.defaultProfile, candidateId)
+      const candidateAuth = await getInstanceAuthStatus(
+        candidate.id !== "default" ? candidate.id : undefined,
+        envOverridesOf(candidate),
+      )
+      if (!candidateAuth) {
+        sawUnverified = true
+        continue
+      }
+      if (candidateAuth.loggedIn && !(await isHealthProfileLapsed(candidate))) {
+        return { profile: candidate, auth: candidateAuth, sawUnverified: false }
+      }
+    }
+    return { profile: primary, auth: primaryAuth, sawUnverified }
+  }
   const servesClaude = (auth: { loggedIn?: boolean } | null | undefined) =>
     !chatGptSource || hasProfiles(finalConfig.profiles) || auth?.loggedIn === true
   app.get("/health", async (c) => {
@@ -10954,15 +10996,13 @@ function createProxyServerWithAuthOwner(config: Partial<ProxyConfig>, authOwner:
       }, 503)
     }
     try {
-      // Use active profile's auth context for health check
-      const healthProfile = resolveProfile(finalConfig.profiles, finalConfig.defaultProfile)
-      const profileEnvOverrides = Object.keys(healthProfile.env).length > 0 ? healthProfile.env : undefined
-      const auth = await getInstanceAuthStatus(
-          healthProfile.id !== "default" ? healthProfile.id : undefined,
-          profileEnvOverrides
-        )
+      // Sample the active profile first, and only fall back across the rest
+      // of the Claude pool when it is unauthenticated so one lapsed profile
+      // never marks a healthy multi-profile pool unhealthy.
+      const { profile: healthProfile, auth, sawUnverified } = await resolveClaudeHealthAuth()
+      const profileEnvOverrides = envOverridesOf(healthProfile)
       if (!servesClaude(auth)) return replyHealth(c, null, 200)
-      if (!auth) {
+      if (!auth || (!auth.loggedIn && sawUnverified)) {
         return replyHealth(c, {
           status: "degraded",
           version: serverVersion,
@@ -12485,12 +12525,7 @@ function createProxyServerWithAuthOwner(config: Partial<ProxyConfig>, authOwner:
   // comparison here used to advertise 200k to Team accounts that Meridian was
   // already routing to opus[1m] (#826).
   app.get("/v1/models", async (c) => {
-    const profile = resolveProfile(finalConfig.profiles, finalConfig.defaultProfile)
-    const profileEnvOverrides = Object.keys(profile.env).length > 0 ? profile.env : undefined
-    const authStatus = await getInstanceAuthStatus(
-      profile.id !== "default" ? profile.id : undefined,
-      profileEnvOverrides,
-    )
+    const { profile, auth: authStatus } = await resolveClaudeHealthAuth()
     const extendedContext = subscriptionIncludesExtendedContext(authStatus?.subscriptionType)
     const disable1mContext = (profile.env.CLAUDE_CODE_DISABLE_1M_CONTEXT ?? process.env.CLAUDE_CODE_DISABLE_1M_CONTEXT) === "1"
     const chatGptModels = chatGptModelList(await chatGptOfferedModels(), Math.floor(Date.now() / 1000))
