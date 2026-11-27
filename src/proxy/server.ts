@@ -10814,34 +10814,41 @@ function createProxyServerWithAuthOwner(config: Partial<ProxyConfig>, authOwner:
       primary.id !== "default" ? primary.id : undefined,
       envOverridesOf(primary),
     )
-    if (primaryAuth?.loggedIn && !(await isHealthProfileLapsed(primary))) {
+    const primaryLapsed = Boolean(primaryAuth?.loggedIn && (await isHealthProfileLapsed(primary)))
+    if (primaryAuth?.loggedIn && !primaryLapsed) {
       return { profile: primary, auth: primaryAuth, sawUnverified: false }
     }
+    const effectivePrimaryAuth =
+      primaryLapsed && primaryAuth ? { ...primaryAuth, loggedIn: false } : primaryAuth
     const claudeIds = getEffectiveProfiles(finalConfig.profiles).map(p => p.id)
     if (claudeIds.length <= 1) {
-      return { profile: primary, auth: primaryAuth, sawUnverified: !primaryAuth }
+      return { profile: primary, auth: effectivePrimaryAuth, sawUnverified: !primaryAuth }
     }
     const routingModeNow = getRoutingMode(process.env.MERIDIAN_ROUTING ?? getSetting("routing"))
     const orderedIds = isPoolRouting(routingModeNow)
       ? resolvePriorityOrder(claudeIds, priorityProfileOrderSetting()).order
       : claudeIds
-    let sawUnverified = !primaryAuth
-    for (const candidateId of orderedIds) {
-      if (candidateId === primary.id) continue
+    const fallbackIds = orderedIds.filter(candidateId => candidateId !== primary.id)
+    const probed = await Promise.all(fallbackIds.map(async (candidateId) => {
       const candidate = resolveProfile(finalConfig.profiles, finalConfig.defaultProfile, candidateId)
       const candidateAuth = await getInstanceAuthStatus(
         candidate.id !== "default" ? candidate.id : undefined,
         envOverridesOf(candidate),
       )
+      const lapsed = candidateAuth?.loggedIn ? await isHealthProfileLapsed(candidate) : false
+      return { candidate, candidateAuth, healthy: Boolean(candidateAuth?.loggedIn && !lapsed) }
+    }))
+    let sawUnverified = !primaryAuth
+    for (const { candidate, candidateAuth, healthy } of probed) {
       if (!candidateAuth) {
         sawUnverified = true
         continue
       }
-      if (candidateAuth.loggedIn && !(await isHealthProfileLapsed(candidate))) {
+      if (healthy) {
         return { profile: candidate, auth: candidateAuth, sawUnverified: false }
       }
     }
-    return { profile: primary, auth: primaryAuth, sawUnverified }
+    return { profile: primary, auth: effectivePrimaryAuth, sawUnverified }
   }
   const servesClaude = (auth: { loggedIn?: boolean } | null | undefined) =>
     !chatGptSource || hasProfiles(finalConfig.profiles) || auth?.loggedIn === true

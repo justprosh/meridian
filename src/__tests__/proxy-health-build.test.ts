@@ -371,4 +371,46 @@ describe("/health build provenance", () => {
     expect(healthResponse.status).toBe(200)
     expect(healthBody.status).toBe("degraded")
   })
+
+  it("probes fallback profiles concurrently and selects the first healthy one in profile order", async () => {
+    let secondStarted = false
+    let thirdFinishedBeforeSecond = false
+    setModelsMock(() => ({
+      getClaudeAuthStatusAsync: async (profileId?: string) => {
+        if (profileId === "first") return { loggedIn: false }
+        if (profileId === "second") {
+          secondStarted = true
+          await new Promise(resolve => setTimeout(resolve, 40))
+          return { loggedIn: true, email: "second@example.com", subscriptionType: "max" }
+        }
+        if (profileId === "third") {
+          // Wait a tick so "second" has started first, proving both run concurrently.
+          await new Promise(resolve => setTimeout(resolve, 5))
+          thirdFinishedBeforeSecond = secondStarted
+          return { loggedIn: true, email: "third@example.com", subscriptionType: "max" }
+        }
+        return null
+      },
+      resolveClaudeExecutableAsync: () => resolveExecutable(),
+    }))
+    const { createProxyServer: create } = await import("../proxy/server")
+    const { app } = create({
+      port: 0,
+      host: "127.0.0.1",
+      version: "1.62.7",
+      profiles: [
+        { id: "first", type: "claude-max", claudeConfigDir: "/profiles/first" },
+        { id: "second", type: "claude-max", claudeConfigDir: "/profiles/second" },
+        { id: "third", type: "claude-max", claudeConfigDir: "/profiles/third" },
+      ],
+      defaultProfile: "first",
+    })
+
+    const healthResponse = await app.fetch(new Request("http://localhost/health"))
+    const healthBody = (await healthResponse.json()) as { status: string; auth?: { email?: string } }
+    expect(healthResponse.status).toBe(200)
+    expect(healthBody.status).toBe("healthy")
+    expect(thirdFinishedBeforeSecond).toBe(true)
+    expect(healthBody.auth?.email).toBe("second@example.com")
+  })
 })
