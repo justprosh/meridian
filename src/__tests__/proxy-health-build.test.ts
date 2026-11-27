@@ -279,4 +279,96 @@ describe("/health build provenance", () => {
     expect(body.status).toBe("unhealthy")
     expect((body.build as HealthBuild)?.version).toBe("1.62.7")
   })
+
+  it("stays healthy on /health and keeps 1M entitlement on /v1/models when only the default profile is logged out", async () => {
+    setModelsMock(() => ({
+      getClaudeAuthStatusAsync: async (profileId?: string, envOverrides?: Record<string, string>) => {
+        authCalls.push({ profileId, envOverrides })
+        if (profileId === "expired") return { loggedIn: false }
+        return {
+          loggedIn: true,
+          email: "healthy@example.com",
+          subscriptionType: "max",
+        }
+      },
+      resolveClaudeExecutableAsync: () => resolveExecutable(),
+    }))
+    const { createProxyServer: create } = await import("../proxy/server")
+    const { app } = create({
+      port: 0,
+      host: "127.0.0.1",
+      version: "1.62.7",
+      profiles: [
+        { id: "expired", type: "claude-max", claudeConfigDir: "/profiles/expired" },
+        { id: "spare", type: "claude-max", claudeConfigDir: "/profiles/spare" },
+      ],
+      defaultProfile: "expired",
+    })
+
+    const healthResponse = await app.fetch(new Request("http://localhost/health"))
+    const healthBody = (await healthResponse.json()) as { status: string; auth?: { loggedIn?: boolean; email?: string } }
+    expect(healthResponse.status).toBe(200)
+    expect(healthBody.status).toBe("healthy")
+    expect(healthBody.auth?.loggedIn).toBe(true)
+    expect(healthBody.auth?.email).toBe("healthy@example.com")
+
+    const modelsResponse = await app.fetch(new Request("http://localhost/v1/models"))
+    const modelsBody = (await modelsResponse.json()) as { data: Array<{ id: string; context_window: number }> }
+    expect(modelsResponse.status).toBe(200)
+    expect(modelsBody.data.find(model => model.id === "claude-opus-4-6")?.context_window).toBe(1_000_000)
+  })
+
+  it("reports unhealthy when every profile in a multi-profile pool is logged out", async () => {
+    setModelsMock(() => ({
+      getClaudeAuthStatusAsync: async (profileId?: string, envOverrides?: Record<string, string>) => {
+        authCalls.push({ profileId, envOverrides })
+        return { loggedIn: false }
+      },
+      resolveClaudeExecutableAsync: () => resolveExecutable(),
+    }))
+    const { createProxyServer: create } = await import("../proxy/server")
+    const { app } = create({
+      port: 0,
+      host: "127.0.0.1",
+      version: "1.62.7",
+      profiles: [
+        { id: "first", type: "claude-max", claudeConfigDir: "/profiles/first" },
+        { id: "second", type: "claude-max", claudeConfigDir: "/profiles/second" },
+      ],
+      defaultProfile: "first",
+    })
+
+    const healthResponse = await app.fetch(new Request("http://localhost/health"))
+    const healthBody = (await healthResponse.json()) as { status: string; auth?: { loggedIn?: boolean } }
+    expect(healthResponse.status).toBe(503)
+    expect(healthBody.status).toBe("unhealthy")
+    expect(healthBody.auth?.loggedIn).toBe(false)
+    expect(authCalls.map(c => c.profileId)).toEqual(["first", "second"])
+  })
+
+  it("reports degraded rather than unhealthy when no profile is logged in and at least one check could not verify", async () => {
+    setModelsMock(() => ({
+      getClaudeAuthStatusAsync: async (profileId?: string) => {
+        if (profileId === "first") return { loggedIn: false }
+        return null
+      },
+      resolveClaudeExecutableAsync: () => resolveExecutable(),
+    }))
+    const { createProxyServer: create } = await import("../proxy/server")
+    const { app } = create({
+      port: 0,
+      host: "127.0.0.1",
+      version: "1.62.7",
+      profiles: [
+        { id: "first", type: "claude-max", claudeConfigDir: "/profiles/first" },
+        { id: "second", type: "claude-max", claudeConfigDir: "/profiles/second" },
+      ],
+      defaultProfile: "first",
+    })
+
+    const healthResponse = await app.fetch(new Request("http://localhost/health"))
+    const healthBody = (await healthResponse.json()) as { status: string }
+    expect(healthResponse.status).toBe(200)
+    expect(healthBody.status).toBe("degraded")
+  })
 })
