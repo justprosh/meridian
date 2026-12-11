@@ -128,6 +128,14 @@ function extraUsageRefusal(errMsg: string): string | null {
  *  error-telemetry failover harness, not by the string in the bug report. */
 const SUBSCRIPTION_ACCESS_DISABLED = /^\s*(?:(?:error|api error|claude code returned an error result|subprocess stderr):\s*|failed to authenticate\.\s*)*(?:\d{3} )?your (?:organization|org) has disabled claude subscription access/m
 
+/** "Claude Code can't use your Claude subscription, usually because a payment
+ *  is past due · Pay or renew at https://claude.ai/settings/billing ...".
+ *  Observed live: the sentence names neither a payment method nor an inactive
+ *  subscription, so it fell through to api_error and the pool kept routing to
+ *  an account that refused every request. Line-anchored like the entitlement
+ *  switch above, for the same reason. */
+const SUBSCRIPTION_UNUSABLE = /^\s*(?:(?:error|api error|claude code returned an error result|subprocess stderr):\s*)*(?:\d{3} )?claude code can(?:'|’|no)t use your claude subscription/m
+
 /** "hit your limit", "hit your session limit", "hit your weekly limit", and any
  *  future single-word qualifier the CLI adopts. Anchored on both sides so it
  *  can't drift into unrelated text that happens to contain "limit". */
@@ -376,6 +384,15 @@ export function classifyError(errMsg: string, model?: string): ClassifiedError {
       status: 402,
       type: "billing_error",
       message: "This account's organization has disabled Claude subscription access for Claude Code. Ask the organization admin to re-enable it, or serve this request from an API-key profile — an identical retry on this account fails the same way."
+    }
+  }
+
+  // Checked before the auth branches for the same stderr reason as above.
+  if (SUBSCRIPTION_UNUSABLE.test(lower)) {
+    return {
+      status: 402,
+      type: "billing_error",
+      message: "Claude Code can't use this account's Claude subscription, usually because a payment is past due. Pay or renew at https://claude.ai/settings/billing — an identical retry on this account fails the same way."
     }
   }
 
