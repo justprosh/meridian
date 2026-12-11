@@ -1286,6 +1286,27 @@ describe("classifyError: session/usage limit phrasings (live-observed)", () => {
     expect(isAccountFailoverError(r.type)).toBe(false)
   })
 
+  // A lapsed payment, observed live: the profile answered 500 to every request
+  // while the rest of the pool served, because the sentence names neither a
+  // payment method nor an inactive subscription.
+  it.each([
+    ["verbatim CLI refusal", "Claude Code returned an error result: Claude Code can't use your Claude subscription, usually because a payment is past due · Pay or renew at https://claude.ai/settings/billing (if you just paid, try again shortly), or use an Anthropic API key instead"],
+    ["typographic apostrophe", "Claude Code can’t use your Claude subscription, usually because a payment is past due"],
+    ["on an unlabelled stderr line", "Claude Code process exited with code 1\nSubprocess stderr: Claude Code can't use your Claude subscription, usually because a payment is past due"],
+  ])("maps the %s of an unusable subscription to a failover-eligible billing_error", (_label, msg) => {
+    const r = classifyError(msg)
+    expect(r.type).toBe("billing_error")
+    expect(r.status).toBe(402)
+    expect(isAccountFailoverError(r.type)).toBe(true)
+    expect(isQuotaRefusal(r.type)).toBe(false)
+  })
+
+  it("does not read the unusable-subscription sentence quoted mid-line as a refusal", () => {
+    const r = classifyError("The runbook says Claude Code can't use your Claude subscription when a payment is past due")
+    expect(r.type).not.toBe("billing_error")
+    expect(isAccountFailoverError(r.type)).toBe(false)
+  })
+
   // #764 and #787 were the same bug twice: a new qualifier, a 500 instead of
   // failover, a PR. These pin the shape so the next variant is already covered.
   it.each([
