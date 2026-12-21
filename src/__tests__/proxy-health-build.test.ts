@@ -142,6 +142,7 @@ describe("/v1/models profile auth context", () => {
     expect(models.get("claude-fable-5-2")?.context_window).toBe(1_000_000)
     expect(models.get("claude-fable-5-1")?.context_window).toBe(1_000_000)
     expect(models.get("claude-fable-5")?.context_window).toBe(1_000_000)
+    expect(models.get("claude-sonnet-5-6")?.context_window).toBe(1_000_000)
     expect(models.get("claude-sonnet-5-5")?.context_window).toBe(1_000_000)
     expect(models.get("claude-sonnet-4-6")?.context_window).toBe(200_000)
   })
@@ -163,8 +164,10 @@ describe("/v1/models profile auth context", () => {
       envOverrides: { CLAUDE_CONFIG_DIR: "/profiles/pro" },
     }])
     const native1m = new Set([
+      "claude-sonnet-5-6",
       "claude-sonnet-5-5",
       "claude-sonnet-5",
+      "claude-opus-5-6",
       "claude-opus-5-5",
       "claude-opus-5",
       "claude-opus-4-7",

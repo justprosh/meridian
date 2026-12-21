@@ -48,6 +48,14 @@ describe("resolveModelPricing", () => {
     expect(resolveModelPricing("claude-haiku-3")).toMatchObject({ inputPerMTok: 0.25, outputPerMTok: 1.25 })
   })
 
+  it("prices Sonnet 5.6 including its reduced cache-read rate", () => {
+    expect(resolveModelPricing("claude-sonnet-5-6")).toEqual({
+      inputPerMTok: 2, outputPerMTok: 10, cacheReadPerMTok: 0.1, cacheWritePerMTok: 2.5,
+    })
+    expect(resolveModelPricing("claude-sonnet-5-6[1m]")).toEqual({
+      inputPerMTok: 2, outputPerMTok: 10, cacheReadPerMTok: 0.1, cacheWritePerMTok: 2.5,
+    })
+  })
   it("prices Sonnet 5.5 at standard rates", () => {
     expect(resolveModelPricing("claude-sonnet-5-5")).toEqual({
       inputPerMTok: 2, outputPerMTok: 10, cacheReadPerMTok: 0.2, cacheWritePerMTok: 2.5,
@@ -56,7 +64,13 @@ describe("resolveModelPricing", () => {
       inputPerMTok: 2, outputPerMTok: 10, cacheReadPerMTok: 0.2, cacheWritePerMTok: 2.5,
     })
   })
-  it("prices Opus 5.5 including its reduced cache-read rate", () => {
+  it("prices Opus 5.6 and 5.5 including their reduced cache-read rate", () => {
+    expect(resolveModelPricing("claude-opus-5-6")).toEqual({
+      inputPerMTok: 4, outputPerMTok: 20, cacheReadPerMTok: 0.2, cacheWritePerMTok: 5,
+    })
+    expect(resolveModelPricing("claude-opus-5-6[1m]")).toEqual({
+      inputPerMTok: 4, outputPerMTok: 20, cacheReadPerMTok: 0.2, cacheWritePerMTok: 5,
+    })
     expect(resolveModelPricing("claude-opus-5-5[1m]")).toEqual({
       inputPerMTok: 4, outputPerMTok: 20, cacheReadPerMTok: 0.2, cacheWritePerMTok: 5,
     })

@@ -1200,6 +1200,18 @@ export function buildModelList(extendedContextIncluded: boolean, now = Math.floo
   extendedContextIncluded = extendedContextIncluded && !disable1mContext
   return [
     {
+      id: "claude-sonnet-5-6",
+      object: "model",
+      created: now,
+      owned_by: "anthropic",
+      display_name: "Claude Sonnet 5.6",
+      context_window: disable1mContext ? 200_000 : 1_000_000,
+      capabilities: {
+        ...FULL_CAPABILITIES,
+        thinking: { supported: true, types: { adaptive: { supported: true }, enabled: { supported: false } } },
+      },
+    },
+    {
       id: "claude-sonnet-5-5",
       object: "model",
       created: now,
@@ -1225,6 +1237,18 @@ export function buildModelList(extendedContextIncluded: boolean, now = Math.floo
       display_name: "Claude Sonnet 4.6",
       context_window: 200_000,
       capabilities: FULL_CAPABILITIES,
+    },
+    {
+      id: "claude-opus-5-6",
+      object: "model",
+      created: now,
+      owned_by: "anthropic",
+      display_name: "Claude Opus 5.6",
+      context_window: disable1mContext ? 200_000 : 1_000_000,
+      capabilities: {
+        ...FULL_CAPABILITIES,
+        thinking: { supported: true, types: { adaptive: { supported: true }, enabled: { supported: false } } },
+      },
     },
     {
       id: "claude-opus-5-5",

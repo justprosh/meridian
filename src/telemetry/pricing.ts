@@ -98,9 +98,11 @@ function rates(inputPerMTok: number, outputPerMTok: number): ModelPricing {
 const FABLE = rates(10, 50)
 const FABLE_52: ModelPricing = { ...rates(8, 40), cacheReadPerMTok: 0.2 }
 const OPUS = rates(5, 25) // Opus 4.5 through 5
-// Opus 5.5 cache reads are 5% of input (official model specs, 2026-09-22).
+// Opus 5.5/5.6 cache reads are 5% of input (official model specs, 2026-09-22 / 2026-12-21).
 const OPUS_55: ModelPricing = { ...rates(4, 20), cacheReadPerMTok: 0.2 }
 const OPUS_LEGACY = rates(15, 75) // Opus 4.1 and earlier
+// Sonnet 5.6 cache reads are 5% of input (official model specs, 2026-12-21).
+const SONNET_56: ModelPricing = { ...rates(2, 10), cacheReadPerMTok: 0.1 }
 const SONNET_55 = rates(2, 10)
 const SONNET = rates(3, 15) // every Sonnet generation to date, standard rate
 // Sonnet 5 introductory pricing runs through 2026-08-31; standard 3/15 applies
@@ -134,6 +136,7 @@ export const BUILTIN_MODEL_PRICING: Record<string, ModelPricing> = {
   "claude-mythos-5-1": FABLE,
   "claude-mythos-5": FABLE,
   opus: OPUS_55,
+  "claude-opus-5-6": OPUS_55,
   "claude-opus-5-5": OPUS_55,
   "claude-opus-5": OPUS,
   "claude-opus-4-8": OPUS,
@@ -144,7 +147,8 @@ export const BUILTIN_MODEL_PRICING: Record<string, ModelPricing> = {
   "claude-opus-4-0": OPUS_LEGACY,
   "claude-opus-4-20250514": OPUS_LEGACY,
   "claude-3-opus-20240229": OPUS_LEGACY,
-  sonnet: SONNET_55,
+  sonnet: SONNET_56,
+  "claude-sonnet-5-6": SONNET_56,
   "claude-sonnet-5-5": SONNET_55,
   "claude-sonnet-5": SONNET_5_INTRO,
   "claude-sonnet-4-6": SONNET,

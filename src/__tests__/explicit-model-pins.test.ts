@@ -59,13 +59,13 @@ describe("explicitModelPin (#631)", () => {
 
 describe("canonical sonnet pin (#631)", () => {
   it("bare sonnet means the current Sonnet", () => {
-    expect(CANONICAL_SONNET_MODEL).toBe("claude-sonnet-5-5")
+    expect(CANONICAL_SONNET_MODEL).toBe("claude-sonnet-5-6")
   })
 })
 
 describe("canonical opus pin", () => {
   it("bare opus means the current Opus", () => {
-    expect(CANONICAL_OPUS_MODEL).toBe("claude-opus-5-5")
+    expect(CANONICAL_OPUS_MODEL).toBe("claude-opus-5-6")
   })
 })
 
@@ -164,17 +164,17 @@ describe("explicit model pins reach the subprocess env (#631)", () => {
     expect(queryEnvs[0]!.ANTHROPIC_DEFAULT_FABLE_MODEL).toBe("claude-fable-5-2")
   })
 
-  it("bare sonnet resolves via the canonical pin (now Sonnet 5.5)", async () => {
+  it("bare sonnet resolves via the canonical pin (now Sonnet 5.6)", async () => {
     const { app } = createProxyServer({ port: 0, host: "127.0.0.1" })
     const res = await post(app, "sonnet")
     expect(res.status).toBe(200)
-    expect(queryEnvs[0]!.ANTHROPIC_DEFAULT_SONNET_MODEL).toBe("claude-sonnet-5-5")
+    expect(queryEnvs[0]!.ANTHROPIC_DEFAULT_SONNET_MODEL).toBe("claude-sonnet-5-6")
   })
 
-  it("bare opus resolves via the canonical pin (now Opus 5.5)", async () => {
+  it("bare opus resolves via the canonical pin (now Opus 5.6)", async () => {
     const { app } = createProxyServer({ port: 0, host: "127.0.0.1" })
     const res = await post(app, "opus")
     expect(res.status).toBe(200)
-    expect(queryEnvs[0]!.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("claude-opus-5-5")
+    expect(queryEnvs[0]!.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("claude-opus-5-6")
   })
 })

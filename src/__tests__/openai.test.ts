@@ -142,7 +142,7 @@ describe("translateOpenAiToAnthropic", () => {
     const result = translateOpenAiToAnthropic({
       messages: [{ role: "user", content: "Hi" }],
     })
-    expect(result!.model).toBe("claude-sonnet-5-5")
+    expect(result!.model).toBe("claude-sonnet-5-6")
   })
 
   it("passes through specified model", () => {
@@ -1660,10 +1660,28 @@ describe("buildModelList", () => {
       expect(models.filter(m => m.id === "claude-haiku-5-5")).toHaveLength(1)
     }
   })
+  it("advertises Opus 5.6 adaptive thinking and native 1M context", () => {
+    for (const extended of [false, true]) {
+      const model = buildModelList(extended).find(m => m.id === "claude-opus-5-6")!
+      expect(model.display_name).toBe("Claude Opus 5.6")
+      expect(model.context_window).toBe(1_000_000)
+      expect(model.capabilities!.thinking.types.adaptive.supported).toBe(true)
+      expect(model.capabilities!.thinking.types.enabled.supported).toBe(false)
+    }
+  })
   it("advertises Opus 5.5 adaptive thinking and native 1M context", () => {
     for (const extended of [false, true]) {
       const model = buildModelList(extended).find(m => m.id === "claude-opus-5-5")!
       expect(model.display_name).toBe("Claude Opus 5.5")
+      expect(model.context_window).toBe(1_000_000)
+      expect(model.capabilities!.thinking.types.adaptive.supported).toBe(true)
+      expect(model.capabilities!.thinking.types.enabled.supported).toBe(false)
+    }
+  })
+  it("advertises Sonnet 5.6 adaptive thinking and native 1M context on every plan", () => {
+    for (const extended of [false, true]) {
+      const model = buildModelList(extended).find(m => m.id === "claude-sonnet-5-6")!
+      expect(model.display_name).toBe("Claude Sonnet 5.6")
       expect(model.context_window).toBe(1_000_000)
       expect(model.capabilities!.thinking.types.adaptive.supported).toBe(true)
       expect(model.capabilities!.thinking.types.enabled.supported).toBe(false)
@@ -1689,18 +1707,20 @@ describe("buildModelList", () => {
     }
     expect(buildModelList(true, 0, true).find(m => m.id === "claude-fable-5-2")!.context_window).toBe(200_000)
   })
-  it("returns 13 models", () => {
-    expect(buildModelList(true).length).toBe(13)
-    expect(buildModelList(false).length).toBe(13)
+  it("returns 15 models", () => {
+    expect(buildModelList(true).length).toBe(15)
+    expect(buildModelList(false).length).toBe(15)
   })
 
   it("includes current and legacy Fable plus the supported Sonnet and Opus models for UI pickers", () => {
     const ids = buildModelList(true).map(m => m.id)
+    expect(ids).toContain("claude-sonnet-5-6")
     expect(ids).toContain("claude-sonnet-5-5")
     expect(ids).toContain("claude-sonnet-5")
     expect(ids).toContain("claude-fable-5-2")
     expect(ids).toContain("claude-fable-5-1")
     expect(ids).toContain("claude-fable-5")
+    expect(ids).toContain("claude-opus-5-6")
     expect(ids).toContain("claude-opus-5-5")
     expect(ids).toContain("claude-opus-5")
     expect(ids).toContain("claude-opus-4-6")
@@ -1757,7 +1777,7 @@ describe("buildModelList", () => {
   })
 
   it("matches the Anthropic Models API capabilities shape", () => {
-    const caps = buildModelList(true)[0]!.capabilities!
+    const caps = buildModelList(true).find(m => m.id === "claude-sonnet-5-5")!.capabilities!
     // Top-level capability groups present per the /v1/models schema.
     expect(caps.batch.supported).toBe(true)
     expect(caps.citations.supported).toBe(true)
