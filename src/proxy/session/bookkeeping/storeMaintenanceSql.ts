@@ -14,9 +14,14 @@ export function readSessionStoreSnapshot(directory: string): Record<string, Stor
 
 export function readGenerationSnapshot(reader: BookkeepingReader, adapter: string,
   profiles: readonly string[]): Record<string, string> {
-  // Match JavaScript suffix semantics for non-BMP/wildcard identifiers; scan keys, not payloads.
-  const keys = new Set(reader.all(`SELECT key FROM mappings ORDER BY ${MAPPING_OBJECT_ORDER}`)
-    .map((row) => String(row.key)).filter((key) => key === adapter || key.endsWith(`:${adapter}`)))
+  // Use the covering PRIMARY KEY index on key without a full-table scan or temp B-tree sort;
+  // SQLite substr(-N) counts Unicode code points, matching JS suffix semantics for non-BMP and wildcard identifiers.
+  const suffix = `:${adapter}`
+  const suffixCodePoints = Array.from(suffix).length
+  const keys = new Set(reader.all(
+    "SELECT key FROM mappings WHERE key=? OR substr(key,-?)=?",
+    adapter, suffixCodePoints, suffix,
+  ).map((row) => String(row.key)))
   keys.add(adapter)
   for (const profile of profiles) if (profile && profile !== "default") keys.add(`${profile}:${adapter}`)
   return Object.fromEntries([...keys].map((key) => [key, readMappingGeneration(reader, key)]))
