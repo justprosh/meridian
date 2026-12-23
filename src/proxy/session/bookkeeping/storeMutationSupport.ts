@@ -56,14 +56,45 @@ export function refreshMappingRoutes(tx: BookkeepingTransaction, key: string, ge
 /** Ordinary writes reject an over-cap protected set; publication may retain its rollback backlog. */
 export function pruneMappings(tx: BookkeepingTransaction, limit: number, protectedKey?: string,
   retainProtected = false): boolean {
+  const countRow = tx.get("SELECT value FROM bookkeeping_counts WHERE kind='mappings'")
+  const totalCount = countRow ? Number(countRow.value) : Number(tx.get("SELECT count(*) AS c FROM mappings")?.c ?? 0)
+  if (totalCount <= limit) return true
+
   const protectedKeys = new Set(tx.all(`SELECT mapping_key FROM priority_assignments
     UNION SELECT mapping_key FROM priority_rollbacks`).map((row) => String(row.mapping_key)))
   if (protectedKey !== undefined) protectedKeys.add(protectedKey)
-  const keys = tx.all(`SELECT key FROM mappings ORDER BY last_used_at,${MAPPING_OBJECT_ORDER}`)
-    .map((row) => String(row.key))
-  const retained = retainProtected ? Math.max(limit, keys.filter((key) => protectedKeys.has(key)).length) : limit
-  const removeCount = Math.max(0, keys.length - retained)
-  const removable = keys.filter((key) => !protectedKeys.has(key))
+
+  let existingProtectedCount = 0
+  for (const key of protectedKeys) {
+    if (tx.get("SELECT 1 AS ok FROM mappings WHERE key=?", key)) existingProtectedCount++
+  }
+
+  const retained = retainProtected ? Math.max(limit, existingProtectedCount) : limit
+  const removeCount = Math.max(0, totalCount - retained)
+  if (removeCount === 0) return true
+  if (totalCount - existingProtectedCount < removeCount) return false
+
+  // Find the exact LRU cutoff via the covering mappings_lru(last_used_at, key) index so steady-state
+  // evictions touch only the oldest window while preserving exact (last_used_at, MAPPING_OBJECT_ORDER) ties.
+  const need = removeCount + existingProtectedCount
+  let candidates: string[]
+  if (need < totalCount) {
+    const cutoffRow = tx.get("SELECT last_used_at FROM mappings ORDER BY last_used_at,key LIMIT 1 OFFSET ?", need - 1)
+    if (cutoffRow !== undefined) {
+      candidates = tx.all(
+        `SELECT key FROM mappings WHERE last_used_at<=? ORDER BY last_used_at,${MAPPING_OBJECT_ORDER}`,
+        cutoffRow.last_used_at!,
+      ).map((row) => String(row.key))
+    } else {
+      candidates = tx.all(`SELECT key FROM mappings ORDER BY last_used_at,${MAPPING_OBJECT_ORDER}`)
+        .map((row) => String(row.key))
+    }
+  } else {
+    candidates = tx.all(`SELECT key FROM mappings ORDER BY last_used_at,${MAPPING_OBJECT_ORDER}`)
+      .map((row) => String(row.key))
+  }
+
+  const removable = candidates.filter((key) => !protectedKeys.has(key))
   if (removable.length < removeCount) return false
   for (const key of removable.slice(0, removeCount)) {
     tx.run("DELETE FROM mappings WHERE key=?", key)
