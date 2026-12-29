@@ -141,7 +141,7 @@ import { classifyTurnOutcome, createRecoveryLifter, hasTruncatableText, shouldAt
 import { resolveAgentAlias } from "./agentMatch"
 import { LRUMap } from "../utils/lruMap"
 
-import { telemetryStore, diagnosticLog, createTelemetryRoutes, landingHtml, renderPrometheusMetrics, resolveTelemetryConfig, telemetryEnvSources, diagnosticLogCapacity } from "../telemetry"
+import { telemetryStore, diagnosticLog, flushTelemetry, createTelemetryRoutes, landingHtml, renderPrometheusMetrics, resolveTelemetryConfig, telemetryEnvSources, diagnosticLogCapacity } from "../telemetry"
 import { detectSupervision } from "./supervision"
 import type { RequestMetric } from "../telemetry"
 import { assistantRefusalOf, type AssistantRefusal, canRecoverCapturedToolUses, uncapturedRecoveryVeto, streamedToolBlockVeto, cliRejectedToolResultDetails, unparseableToolJsonRejectionError, UnparseableToolJsonError, type CliToolRejectionReason, type StreamedToolBlockRecord, type UncapturedDeliveryVeto, classifyError, extractSdkTermination, formatSdkTermination, classifyResumeRefusal, isRateLimitError, isExtraUsageRequiredError, isExpiredTokenError, isAccountFailoverError, isLoginExpiredRefusal, errorEnvelopeMessage, telemetryErrorType, isQuotaRefusal, isOutputTokenCapExceeded } from "./errors"
@@ -1068,9 +1068,14 @@ function createProxyServerWithAuthOwner(config: Partial<ProxyConfig>, authOwner:
   // created for. Work a response leaves running (fork abandonment, the sweep
   // after it) must not follow a later setSessionStoreDir into another store.
   const sessionStoreDir = getSessionStoreDir()
+  const disableCrossProcessTurnLocks = envBool("DISABLE_CROSS_PROCESS_TURN_LOCKS")
+  if (disableCrossProcessTurnLocks && !envBool("QUIET")) {
+    console.error("[PROXY] Cross-process turn locks disabled via MERIDIAN_DISABLE_CROSS_PROCESS_TURN_LOCKS (in-process SessionTurnCoordinator remains active)")
+  }
   const crossProcessSessionTurns = new CrossProcessTurnCoordinator(
     join(sessionStoreDir, "turn-locks"),
     {
+      disabled: disableCrossProcessTurnLocks,
       acquireTimeoutMs: Math.max(
         1_000,
         envInt("SESSION_TURN_ACQUIRE_TIMEOUT_MS", SESSION_TURN_MAX_HOLD_MS + 30_000),
@@ -15257,6 +15262,7 @@ export async function startProxyServer(config: Partial<ProxyConfig> = {}): Promi
               await progress.run("transcript sweep stop", async () => { await transcriptSweepStopped })
               if (sweepSessionGc) await progress.run("session GC sweep", sweepSessionGc)
               if (closeBackend) await progress.run("backend close", closeBackend)
+              await progress.run("telemetry flush", async () => { flushTelemetry() })
             },
             chatGpt: async () => {
               // Not before a renewal still out has recorded its seat's new refresh token.
